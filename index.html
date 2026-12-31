@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Monthly invoicing sheet</title>
+<meta name="claude:search" content="A tool that reads a managed services billing workbook in the browser, finds every SOW active in a chosen month and fills an invoicing details template. The user checks and edits the rows in a table, then downloads the result as an Excel file. Pale pink page with teal controls. Also called: invoice sheet generator, SOW billing parser.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f6e9e4);--sheet:light-dark(#fffaf8,#28201c);--teal:light-dark(#0d7680,#5fc3cc);--on:light-dark(#fff,#0d1a1b);--red:light-dark(#990f3d,#ff8fae);--line:light-dark(#dcb9b0,#54433c);--soft:light-dark(#6a5750,#c4aca3);--warn:light-dark(#fff0c2,#4a3a12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Libre Franklin",Arial,sans-serif;overflow-x:clip}
+main{padding:clamp(20px,3vw,40px) max(2.5vw,16px)}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;font-weight:800;margin:0 0 8px}h2{font-size:22px;margin:0 0 8px}p{margin:0 0 12px;max-width:68ch}
+button,select,input,textarea,.file{font:inherit;color:inherit}
+button,.file{min-height:44px;padding:9px 16px;border:1px solid var(--teal);border-radius:4px;background:transparent;color:var(--teal);font-weight:600;cursor:pointer;display:inline-flex;align-items:center}
+button.main{background:var(--teal);color:var(--on)}button:disabled{opacity:.45;cursor:default}button[aria-pressed=true]{background:var(--teal);color:var(--on)}
+:focus-visible,.file:focus-within{outline:3px solid var(--red);outline-offset:1px}
+input[type=month],input[type=search]{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:4px;background:var(--sheet)}
+.sr{position:absolute;opacity:0;width:1px;height:1px}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<style>
+.steps{display:flex;flex-wrap:wrap;gap:18px 28px;align-items:start;padding:18px 0;border-top:2px solid var(--ink);margin-top:18px}
+.steps b{display:block;font-size:14px;margin-bottom:5px}.steps small{display:block;font-size:13px;color:var(--soft);margin-top:4px;overflow-wrap:anywhere;max-width:260px}
+#drop{border:2px dashed var(--teal);background:var(--sheet);padding:clamp(36px,8vw,90px) 20px;text-align:center}#drop.over{background:var(--warn)}#drop p{margin-inline:auto}
+#msg{font-weight:600}#msg.err{color:var(--red)}
+</style>
+<h1>Monthly invoicing sheet</h1>
+<p>Choose the billing workbook and a month. Every SOW active in that month goes into the invoicing template, ready to check and download.</p>
+<div class="steps">
+<div><b>Billing workbook</b><label class="file"><input class="sr" type="file" id="ledger" accept=".xlsx"><span id="ledgerBtn">Choose file</span></label><small id="ledgerName">.xlsx, read in this browser only</small></div>
+<div><b><label for="month">Invoice month</label></b><input type="month" id="month"><small>Defaults to this month</small></div>
+<div><b>Template</b><label class="file"><input class="sr" type="file" id="tpl" accept=".xlsx">Use another template</label><small id="tplName">Standard invoicing template</small></div>
+<div><b>Result</b><button class="main" id="save" disabled>Download Excel</button><small id="saveNote">Nothing to download yet</small></div>
+</div>
+<p id="msg" role="status"></p>
+<div id="drop"><h2>Drop the billing workbook here</h2><p>The file stays on your computer. Nothing is uploaded or saved on this page.</p></div>
+<style>
+.nums{display:flex;flex-wrap:wrap;gap:12px 44px;margin:4px 0 20px}.nums b{display:block;font-size:34px;font-weight:800;line-height:1.1}.nums .w b{color:var(--red)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.bar input{flex:1 1 180px}
+.scroll{overflow:auto;max-height:78vh;background:var(--sheet);border:1px solid var(--line)}
+table{border-collapse:collapse;font-size:14px;width:100%}#t{min-width:1720px;table-layout:fixed}
+th{position:sticky;top:0;z-index:1;background:var(--ink);color:var(--bg);text-align:left;padding:10px 8px;font-size:13px}
+td{border-bottom:1px solid var(--line);vertical-align:top;padding:4px}td.p{padding:12px 8px}
+td textarea,td input:not([type=checkbox]),td select{width:100%;border:1px solid transparent;background:transparent;padding:7px 5px;font-size:14px;line-height:1.4;border-radius:3px;min-height:40px}
+td textarea{resize:none;field-sizing:content;display:block}td :is(textarea,input,select):hover{border-color:var(--line)}
+td select{background:var(--sheet)}td input.n{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+td.chk{background:var(--warn)}tr.off td{opacity:.62}tr.off td:is(:first-child,:last-child){opacity:1}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--teal);margin:9px}
+.ok{min-height:32px;padding:3px 10px;font-size:13px;margin:2px 5px 6px}.why{font-size:13px;color:var(--red);padding:2px 5px 6px}.edited{box-shadow:inset 3px 0 var(--teal)}
+details{margin-top:24px}summary{cursor:pointer;font-weight:600;min-height:44px}li{margin-bottom:4px}
+</style>
+<section id="out" hidden>
+<div class="nums" id="nums"></div>
+<div class="bar"><input type="search" id="q" placeholder="Search client, SOW or PO" aria-label="Search">
+<button data-f="in">In the sheet</button><button data-f="chk">To check</button><button data-f="off">Left out</button><button id="undo" disabled>Undo edit</button></div>
+<div class="scroll"><table id="t"><colgroup><col style="width:50px"><col style="width:120px"><col style="width:230px"><col style="width:155px"><col style="width:150px"><col style="width:130px"><col style="width:230px"><col style="width:125px"><col style="width:165px"><col style="width:100px"><col></colgroup><thead><tr><th>Use</th><th>Client name</th><th>SOW name</th><th>SOW number</th><th>PO number</th><th>PO date</th><th>Details for the invoice</th><th>Invoice amount</th><th>Duration of service</th><th>NVISH or MTI</th><th>Comments</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p style="margin-top:10px;font-size:14px">Shaded cells need a decision. Client names and NVISH or MTI choices are remembered for each tab in this browser.</p>
+<details><summary>How each tab was read</summary><ul id="tabs"></ul></details>
+<details><summary>How amounts and dates are worked out</summary><ul>
+<li>An amount already in the workbook for the month is used as it is, with its invoice number in the comments.</li>
+<li>A monthly SOW with no entry yet takes its latest invoice from the past three months, or the SOW amount divided by its months if it has never been billed. The comment says it is an estimate.</li>
+<li>One-time, periodic, milestone and hourly SOWs with no entry are left blank for you to fill. A one-time SOW ending in the month takes its unbilled balance.</li>
+<li>A monthly SOW that runs mid-month to mid-month, such as the 16th to the 15th, shows the service month that ends in the invoice month.</li>
+<li>Details for the invoice come from the Details for Invoice column on each tab. Until that column is there, the SOW title and month are used.</li>
+<li>SOWs with a Metasys SOW number are MTI. All others are NVISH.</li>
+<li>A SOW with nothing due stays in the sheet if it ends after the invoice month. Otherwise it moves to Left out.</li>
+<li>SOWs that are struck through, lost, not approved, or on hidden tabs are listed under Left out. Tick one to add it.</li></ul></details>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script id="engine">
+const Engine=(()=>{
+const MON=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'],Mon=MON.map(m=>m[0].toUpperCase()+m.slice(1));
+const FULL=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const iso=d=>d.toISOString().slice(0,10),isD=v=>v instanceof Date&&!isNaN(v);
+const D=(y,m,d)=>iso(new Date(Date.UTC(y,m,d))); // m is 0-based, overflow allowed
+const parts=s=>{const[y,m,d]=s.split('-').map(Number);return{y,m:m-1,d}};
+const fmt=s=>{const p=parts(s);return`${Mon[p.m]} ${p.d}, ${p.y}`};
+const ymOf=s=>{const p=parts(s);return p.y*12+p.m},ymName=n=>`${Mon[n%12]} ${Math.floor(n/12)}`;
+const lastDay=n=>D(Math.floor(n/12),n%12+1,0),firstDay=n=>D(Math.floor(n/12),n%12,1);
+const money=(n,c)=>(c||'$')+n.toLocaleString(c==='₹'?'en-IN':'en-US',{maximumFractionDigits:2});
+const slave=c=>c.isMerged&&c.master!==c;
+function val(c){ if(slave(c))return null;let v=c.value;
+  if(v&&typeof v==='object'&&!isD(v)){ if(v.richText)v=v.richText.map(t=>t.text).join('');else if('formula'in v||'sharedFormula'in v)v=c.result??null;else if('text'in v)v=typeof v.text==='object'?v.text.richText.map(t=>t.text).join(''):v.text;else v=null;}
+  if(v&&typeof v==='object'&&!isD(v))v=null;
+  if(typeof v==='string'){v=v.replace(/\r/g,'').trim();if(!v)v=null}
+  return v}
+const txt=c=>{const v=val(c);return v==null?'':isD(v)?iso(v):String(v)};
+const date=c=>{const v=val(c);if(isD(v))return iso(v);const m=typeof v==='string'&&v.match(/^(\d{1,2})\/(\d{1,2})\/(20\d\d)$/);return m?D(+m[3],m[1]-1,+m[2]):null};
+const num=c=>{const v=val(c);if(typeof v==='number')return v;if(typeof v==='string'&&/^[$₹]?\s*[\d,]+(\.\d+)?$/.test(v))return+v.replace(/[^\d.]/g,'');return null};
+const struck=c=>!!(c.font&&c.font.strike)||!!(c.value&&c.value.richText&&c.value.richText.every(t=>t.font&&t.font.strike||!t.text.trim()));
+function note(c){const n=c.note;if(!n||slave(c))return'';let s=typeof n==='string'?n:(n.texts||[]).map(t=>t.text).join('');
+  if(/^\[Threaded comment\]/.test(s))s=s.split(/Comment:\s*/).slice(1).join(' ');s=s.replace(/\s+/g,' ').trim();return/^verified$/i.test(s)?'':s}
+const cur=c=>/₹|Rs|INR/.test(c.numFmt||'')?'₹':'$';
+const FIELDS=[['name',/^(sow|sow name|project name)$/],['num',/^sow ?(#|no\.?|number)$/],['owner',/^client/],['start',/^start[ _]date$/],['end',/^end[ _]date$/],['amt',/^(sow amount|amount\s*\(excluding gst\))$/],['po',/^po ?(#|no\.?|number)?$/],['poDate',/^po date$/],['billing',/^(billing|frequency)$/],['status',/^(sow )?status$/],['year',/^year$/],['details',/^details? (for|to be put in)( the)? invoices?$/]];
+
+function parseMonths(ws,hr){ // three columns for each month, named in the row above the header
+  const M=[];let m=null;if(hr<2)return M;
+  for(let c=1;c<=ws.columnCount;c++){const h=ws.getCell(hr-1,c);if(!slave(h)){const t=txt(h);if(t){const k=MON.indexOf(t.slice(0,3).toLowerCase());m=/invoice/i.test(t)&&k>=0?k:null}}
+    if(m!=null&&/^amount$/i.test(txt(ws.getCell(hr,c))))M.push({m,c})}
+  return M}
+
+function parseLedgerTab(ws,hr,base){
+  const col={};for(let c=1;c<=ws.columnCount;c++){const t=txt(ws.getCell(hr,c)).replace(/\s+/g,' ').toLowerCase();for(const[k,re]of FIELDS)if(re.test(t))(col[k]=col[k]||[]).push(c)}
+  const months=parseMonths(ws,hr),get=(r,k)=>(col[k]||[]).map(c=>ws.getCell(r,c));
+  const list=[];let s=null,k=0;
+  for(let r=hr+1;r<=ws.rowCount;r++){
+    const nameC=get(r,'name')[0],name=txt(nameC),numb=get(r,'num').map(txt)[0]||'',merged=slave(nameC);
+    const start=get(r,'start').map(date)[0]||null,endT=get(r,'end').map(txt)[0]||'',end=get(r,'end').map(date)[0]||null,open=/open|no end|ongoing/i.test(endT);
+    const amts=months.map(o=>({...o,a:num(ws.getCell(r,o.c))})).filter(o=>o.a!=null);
+    if(name||numb){
+      if(!start&&!end&&!open&&!amts.length){s=null;continue}
+      const amtC=get(r,'amt')[0],bill=get(r,'billing').map(val).find(v=>v!=null);
+      s={...base,row:r,name:name||numb,num:numb,owner:get(r,'owner').map(txt)[0]||'',start,end,open,amt:amtC?num(amtC):null,amtText:amtC?txt(amtC):'',
+        po:get(r,'po').map(txt).find(Boolean)||'',poDate:get(r,'poDate').map(date).find(Boolean)||null,billing:typeof bill==='string'?bill:'',
+        status:get(r,'status').map(txt)[0]||'',struck:struck(nameC),inv:[],details:'',hasDetails:!!col.details};
+      const same=list.find(o=>o.num&&o.num===s.num&&o.name===s.name&&o.start===s.start);
+      if(same){s=same;s.row=r}else list.push(s);k=0;
+    }else if(!amts.length){if(!merged)s=null;else if(s)s.details=get(r,'details').map(txt).find(Boolean)||s.details;continue}
+    if(!s)continue;
+    const det=get(r,'details').map(txt).find(Boolean);if(det)s.details=det;
+    // The month columns carry no year, so take it from the invoice dates in the row.
+    const cells=amts.map(o=>{const d=date(ws.getCell(r,o.c+1));let y=null;if(d){const p=parts(d);y=Math.round((p.y*12+p.m-o.m)/12)}return{...o,d,y}});
+    const ct={};cells.forEach(o=>{if(o.y)ct[o.y]=(ct[o.y]||0)+1});let ry=+Object.keys(ct).sort((a,b)=>ct[b]-ct[a])[0]||null;
+    const yc=get(r,'year').map(num)[0];if(!ry)ry=yc||(s.last?s.last+1:s.start?parts(s.start).y:null);
+    if(ry)s.last=ry;
+    for(const o of cells){let y=o.y;
+      if(!y){if(!ry)continue;y=ry;const fits=q=>{const n=q*12+o.m;return(!s.start||n>=ymOf(s.start))&&(!s.end||n<=ymOf(s.end)+2)};if(!fits(y)&&fits(y+1))y++}
+      const a=ws.getCell(r,o.c),n=ws.getCell(r,o.c+2);
+      s.inv.push({ym:y*12+o.m,amount:o.a,date:o.d,number:txt(n),cur:cur(a),row:r,note:[a,ws.getCell(r,o.c+1),n].map(note).filter(Boolean).join(' ')});}
+  }
+  return{list,months:months.length}}
+
+function parseResourceTab(ws,base){ // one row per person, several header rows down the sheet
+  const list=[];let h=null,s=null;
+  for(let r=1;r<=ws.rowCount;r++){
+    const row=[];for(let c=1;c<=ws.columnCount;c++)row[c]=txt(ws.getCell(r,c));
+    if(row.includes('PO_Owner')){const dc=row.findIndex(t=>t&&FIELDS.at(-1)[1].test(t.replace(/\s+/g,' ').toLowerCase())),old=h&&h.details;h={m:[],details:dc>0?dc:old&&!row[old]?old:0};s=null;
+      row.forEach((t,c)=>{const k={'SOW Name':'name','PO#':'po','PO #':'po','Resource_Name':'who',Start_Date:'start',End_Date:'end',Total_Budget:'bud','SOW Amount':'amt'}[t];if(k)h[k]=c;
+        const m=t.match(/^Billing ([A-Za-z]{3})[a-z]*\s*'?(\d\d)$/),i=m?MON.indexOf(m[1].toLowerCase()):-1;if(i>=0)h.m.push({c,ym:(2000+ +m[2])*12+i,n:/invoice/i.test(row[c-1]||'')?c-1:0})});continue}
+    if(!h||!h.name)continue;
+    const st=date(ws.getCell(r,h.start)),en=date(ws.getCell(r,h.end)),name=row[h.name];
+    if(name&&(st||en)){s={...base,row:r,name,num:'',owner:row[2]||'',start:st,end:en,open:false,amt:num(ws.getCell(r,h.amt||h.bud)),amtText:'',po:row[h.po]||'',poDate:null,billing:'Hourly',status:'',struck:struck(ws.getCell(r,h.name)),inv:[],details:'',hasDetails:!!h.details};list.push(s)}
+    else if(!s||!row[h.who]){if(!row.some(Boolean))s=null;continue}
+    if(en&&s.end&&en>s.end)s.end=en;
+    if(h.details&&!s.details)s.details=row[h.details];
+    for(const o of h.m){const a=ws.getCell(r,o.c),v=num(a);if(v==null)continue;s.inv.push({ym:o.ym,amount:v,date:null,number:o.n?row[o.n]:'',cur:'$',row:r,who:row[h.who],note:note(a)})}
+  }
+  return{list,months:1}}
+
+function parse(wb){const sows=[],tabs=[];
+  for(const ws of wb.worksheets){const hidden=ws.state!=='visible',base={sheet:ws.name,hidden};let hr=0,res=null;
+    for(let r=1;r<=Math.min(6,ws.rowCount);r++){const v=[];for(let c=1;c<=ws.columnCount;c++)v.push(txt(ws.getCell(r,c)));
+      if(v.includes('PO_Owner')&&v.includes('Resource_Name')){res=parseResourceTab(ws,base);break}
+      if(v.some(t=>/^start date$/i.test(t))&&v.some(t=>/^end date$/i.test(t))){hr=r;break}}
+    if(hr)res=parseLedgerTab(ws,hr,base);
+    const ends=res?res.list.map(s=>s.open?'open':s.end).filter(Boolean).sort():[];
+    tabs.push({name:ws.name,hidden,read:!!res,n:res?res.list.length:0,months:res?res.months:0,lastEnd:ends.at(-1)||null});
+    if(res)sows.push(...res.list)}
+  sows.forEach(s=>{delete s.last;s.id=s.sheet+'|'+s.row});return{sows,tabs}}
+
+function clean(s,number){ // turn a SOW title into an invoice line
+  const m='(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?',d=`${m}\\s*(?:\\d{1,2}(?!\\d))?,?\\s*(?:\\d{4}(?:-\\d\\d)?)?`;
+  let t=s.split('\n')[0].replace(/_/g,' ');if(number&&number.length>3)t=t.replace(number,' ');
+  t=t.replace(new RegExp(`[\\s,(–-]*\\b${d}\\s*,?\\s*(?:to|-|–)\\s*,?\\s*${d}\\s*\\)?`,'ig'),' ').replace(/\b[a-z]{2,}-nvish-\d+\b/ig,' ').replace(/\bnvish\s+20\d\d\s*-\s*20\d\d/ig,' ').replace(/-?\s*\bnvish\b(?=[\s-]*sow)/ig,' ').replace(new RegExp(`\\s-\\s*${m}\\s*20\\d\\d$`,'i'),'').replace(/\s+/g,' ').trim();
+  for(let p;p!==t;){p=t;t=t.replace(/^(statement of work|nvish\b|msa sow|sow\d*\b|hal(?=\s*-))[\s–-]*/i,'').replace(/^[\s–,-]+|[\s–,-]+$/g,'')}
+  t=t.replace(/[\s-]+SOW\s*(?=\[)/i,' ').replace(/\s+SOW\s+\w{3}\d{4}-\w{3}\d{4}$/i,'').replace(/\s*-\s*-\s*/g,' - ').replace(/\s*-\s*SOW\s*-?\s*/i,' - ').replace(/\s+/g,' ').trim();
+  return t.length>3?t:s.replace(/\s+/g,' ')}
+
+function pickPO(po,n){const q=Math.floor(n%12/3)+1,m=[...po.matchAll(/Q([1-4])[^:#]*?(?:PO#|:)\s*(?:PO#\s*)?([A-Za-z0-9-]{5,})/g)].find(x=>+x[1]===q);return m?m[2]:po.replace(/\s*\n\s*/g,'; ')}
+
+function build(data,n){
+  const first=firstDay(n),last=lastDay(n),mName=ymName(n),rows=[];
+  const used={};data.sows.forEach(s=>s.inv.forEach(i=>i.number.split(/\s+/).filter(x=>/\d{3}/.test(x)).forEach(x=>(used[x]=used[x]||[]).push({s,ym:i.ym}))));
+  for(const s of data.sows){
+    const now=s.inv.filter(i=>i.ym===n),past=s.inv.filter(i=>i.ym<n).sort((a,b)=>b.ym-a.ym),dated=s.start||s.end||s.open;
+    const recent=past.filter(i=>i.ym>=n-3&&i.amount>0),c=(now[0]||past[0]||s.inv[0]||{}).cur||'$',$=v=>money(v,c);
+    const begun=!s.start||s.start<=last,alive=s.open||(s.end?s.end>=first:s.inv.some(i=>i.ym<=n&&i.ym>=n-2)),active=dated?begun&&alive:s.inv.some(i=>i.ym<=n&&i.ym>=n-2);
+    const bad=[s.status,s.po].find(x=>/\blost\b|not approved|cancel|merged|delayed|on hold/i.test(x));
+    const billed=s.inv.filter(i=>i.ym<n).reduce((a,i)=>a+i.amount,0),left=s.amt!=null?s.amt-billed:null;
+    let off='';
+    if(!active){if(now.some(i=>i.amount))off=`Not active in ${mName}, but the workbook has ${$(now.reduce((a,i)=>a+i.amount,0))} entered for it (row ${now[0].row})`;else if(!begun&&!s.struck&&!s.hidden&&ymOf(s.start)<=n+2)off=`Starts ${fmt(s.start)}`;else continue}
+    else if(s.struck)off='Struck through in the workbook';else if(bad)off=`Marked "${bad}"`;else if(s.hidden)off='The tab is hidden in the workbook';
+    let term=/^monthly/i.test(s.billing)?'monthly':/hour/i.test(s.billing)?'hourly':/one.?time/i.test(s.billing)?'once':s.billing?'periodic':'';
+    if(!term&&new Set(recent.map(i=>i.ym)).size>=2)term='monthly';
+    // Mid-month cycles, such as Nov 16 to Nov 15, are billed in the month each cycle ends.
+    let cyc=0;if(term==='monthly'&&s.start&&s.end){const a=parts(s.start).d,b=parts(s.end).d;if(a>5&&Math.abs(a-1-b)<=1)cyc=a}
+    let amount=null,kind='blank',com=[],full=false;const chk=new Set();
+    const span=s.start&&s.end?Math.max(1,Math.round((Date.parse(s.end)-Date.parse(s.start)+864e5)/864e5/30.4375)):0;
+    if(now.length){amount=Math.round(now.reduce((a,i)=>a+i.amount,0)*100)/100;kind='recorded';
+      const ns=[...new Set(now.map(i=>i.number.replace(/\s*\n\s*/g,', ')).filter(Boolean))].join(', '),dt=now.map(i=>i.date).find(Boolean);
+      if(ns)com.push(`Invoice in workbook: ${ns}${dt?', '+fmt(dt):''}.`);else if(amount){com.push('Amount is in the workbook, but no invoice number yet.')}
+      const people=now.filter(i=>i.who&&i.amount);if(people.length>1)com.push(people.map(i=>`${i.who} ${$(i.amount)}`).join('; ')+'.');
+      for(const x of ns.split(/[\s,]+/)){const o=(used[x]||[]).find(u=>u.ym!==n||u.s.sheet!==s.sheet);if(o){com.push(`Check invoice number: ${x} is also used for ${o.s.sheet===s.sheet?'':o.s.sheet.trim()+' '}${ymName(o.ym)}.`);chk.add('comments')}}
+    }else if(term==='monthly'){
+      const L=recent[0];chk.add('amount');
+      if(cyc&&s.start&&ymOf(s.start)===n)com.push(`First service month ends ${fmt(D(Math.floor(n/12),n%12+1,cyc-1))}, so no invoice is due in ${mName}.`);
+      else if(L){amount=Math.round(recent.filter(i=>i.ym===L.ym).reduce((a,i)=>a+i.amount,0)*100)/100;kind='estimated';com.push(`Estimate: same as ${ymName(L.ym)}${L.number?' ('+L.number.replace(/\s+/g,', ')+')':''}. No ${mName} entry in the workbook${L.ym<n-1?`, and none for ${ymName(n-1)}`:''}.`)}
+      else if(s.amt&&span){amount=Math.round(s.amt/span*100)/100;kind='estimated';com.push(`Estimate: SOW amount ${$(s.amt)} over ${span} months.`)}
+      else com.push(`Monthly SOW with no recent invoice. Enter the amount.`);
+      if(amount&&left!=null&&!s.open&&amount>left+1)com.push(`Only ${$(Math.max(0,left))} is left on the SOW amount.`);
+      if(/amend|increase/i.test(s.name))com.push('The SOW title mentions an amendment. Check the rate.');
+      const twin=data.sows.find(o=>o!==s&&o.sheet===s.sheet&&o.start&&o.start>last&&o.inv.some(i=>i.ym===n&&i.amount===amount));
+      if(twin)com.push(`${twin.inv.find(i=>i.ym===n).number||'An invoice'} for this amount is entered on the next SOW (row ${twin.row}). Do not bill twice.`);
+    }else if(term==='once'){
+      if(left!=null&&left<=1&&billed)full=true;
+      else if(left!=null&&s.end&&ymOf(s.end)===n){amount=left;kind='estimated';com.push('Estimate: one-time SOW ending this month, unbilled balance.')}
+      else com.push(`One-time SOW${left!=null?', '+$(left)+' not yet billed':''}. Enter the amount if it is due.`);if(!full)chk.add('amount');
+    }else if(term==='hourly'){com.push('Hourly SOW. Enter the amount from approved hours.');chk.add('amount')}
+    else if(left!=null&&left<=1&&billed)full=true;
+    else{chk.add('amount');const bal=left!=null&&left>0?` ${$(left)} of ${$(s.amt)} not yet billed.`:'';
+      com.push(term?`Billed ${s.billing.toLowerCase().replace(/^periodic$/,'periodically')}.${bal} Enter the amount if an invoice is due.`:`No billing frequency in the workbook.${bal}${span>1&&s.amt&&left>0?` An even monthly split would be ${$(Math.round(s.amt/span*100)/100)}.`:''}`)}
+    if(full)com.push('SOW amount already invoiced in full. Nothing due.');
+    if((full||amount===0)&&s.end&&s.end<=last)off=off||`Nothing due in ${mName}, and the SOW ends ${fmt(s.end)}`;
+    const nt=[...new Set(now.map(i=>i.note).filter(Boolean))].join(' ');if(nt){com.push('Workbook note: '+nt.replace(/\.?$/,'.'));chk.add('comments')}
+    if(s.hasDetails&&!s.details)chk.add('details');
+    if(!dated){com.push('No start or end date in the workbook.')}
+    const po=pickPO(s.po,n);if(!po||/await|tbd|pending/i.test(po)){com.push('PO number not received.');chk.add('po')}
+    let a=first,b=last;
+    if((term==='once'||term==='periodic')&&s.start&&s.end){a=s.start;b=s.end}
+    else if(cyc){if(ymOf(s.start)===n){a=s.start;b=D(Math.floor(n/12),n%12+1,cyc-1)}else{a=D(Math.floor(n/12),n%12-1,cyc);b=D(Math.floor(n/12),n%12,cyc-1);if(s.end&&ymOf(s.end)===n)b=s.end}}
+    else{if(s.start&&s.start>a&&s.start<=b)a=s.start;if(s.end&&s.end<b&&s.end>=a)b=s.end}
+    const entity=/metasys/i.test(s.num)?'MTI':'NVISH';
+    if(off&&active===false)com=[];
+    rows.push({id:s.id,sheet:s.sheet,row:s.row,use:!off,off,kind,cur:c,chk:[...chk],client:s.sheet.replace(/[->\s]+$/,'').trim(),name:s.name.replace(/\s*\n\s*/g,' '),num:s.num,po,poDate:s.poDate||'',
+      details:s.details||`${clean(s.name,s.num)} - ${FULL[n%12]} ${Math.floor(n/12)}`,amount,duration:`${fmt(a)} - ${fmt(b)}`,entity,comments:com.join(' ')});
+  }
+  return rows}
+
+function template(X){ // same headings, widths and borders as the standard template
+  const wb=new X.Workbook(),ws=wb.addWorksheet('Sheet1'),f={name:'Aptos Narrow',size:12},t={style:'thin'};
+  ['Client Name','SOW Name','SOW Number ','PO Number','PO Date','Details to be put in the invoice','Invoice Amount','Duration of service to be put in the invoice','NVISH or MTI Client','Comments'].forEach((h,i)=>{const c=ws.getCell(2,i+1);c.value=h;c.font={...f,bold:true};
+    for(let r=2;r<14;r++){ws.getCell(r,i+1).border={top:t,left:t,bottom:t,right:t};if(r>2)ws.getCell(r,i+1).font=f}});
+  ws.getCell('A1').value='Invoicing details for the month of';ws.getCell('A1').font={...f,bold:true};
+  [28.3,10.3,12.3,13,13,25.7,13.5,35.7,17.2,13].forEach((w,i)=>ws.getColumn(i+1).width=w);return wb}
+const HEAD=[['client',/^client/,22],['name',/^sow name/,42],['num',/^sow n(umber|o)/,24],['po',/^po n(umber|o)/,20],['poDate',/^po date/,14],['details',/^details/,42],['amount',/amount/,16],['duration',/^duration/,30],['entity',/nvish|mti/,14],['comments',/^comment/,55]];
+function fill(wb,rows,n){
+  let ws,hr,col;for(const w of wb.worksheets){for(let r=1;r<=Math.min(12,w.rowCount);r++){const m={};for(let c=1;c<=w.columnCount;c++){const t=txt(w.getCell(r,c)).toLowerCase();const h=t&&HEAD.find(h=>!m[h[0]]&&h[1].test(t));if(h)m[h[0]]=c}if(m.client&&m.amount){ws=w;hr=r;col=m;break}}if(ws)break}
+  if(!ws)throw Error('This template has no row with "Client Name" and "Invoice Amount" headings.');
+  for(let r=1;r<hr;r++)for(let c=1;c<=ws.columnCount;c++){const x=ws.getCell(r,c),t=txt(x);if(/for the month of/i.test(t))x.value=t.replace(/(for the month of).*/i,`$1 ${FULL[n%12]} ${Math.floor(n/12)}`)}
+  const W=ws.columnCount,st=[];for(let c=1;c<=W;c++)st[c]=JSON.parse(JSON.stringify(ws.getCell(hr+1,c).style||{}));
+  rows.forEach((o,i)=>{const r=hr+1+i;for(let c=1;c<=W;c++)ws.getCell(r,c).style={...st[c]};
+    let lines=1;for(const[k,,w]of HEAD){const c=col[k];if(!c)continue;const x=ws.getCell(r,c);let v=o[k];
+      if(k==='poDate'&&/^\d{4}-\d\d-\d\d$/.test(v)){v=new Date(v+'T00:00:00Z');x.numFmt='dd-mmm-yyyy'}
+      if(k==='amount'){v=v===''||v==null?null:+v;x.numFmt=o.cur==='₹'?'"₹"#,##0.00':'"$"#,##0.00'}
+      x.value=v===''||v==null?null:v;x.alignment={...(st[c].alignment||{}),vertical:'top',wrapText:true,horizontal:k==='amount'?'right':'left'};
+      if(i===0&&(ws.getColumn(c).width||9)<w)ws.getColumn(c).width=w;
+      if(typeof v==='string')lines=Math.max(lines,Math.ceil(v.length*1.12/Math.max(w,ws.getColumn(c).width||9)))}
+    ws.getRow(r).height=lines*16+2});
+  for(let r=hr+1+rows.length;r<=ws.rowCount;r++)for(let c=1;c<=W;c++)ws.getCell(r,c).value=null;
+  ws.views=[{state:'frozen',ySplit:hr}];
+  return wb}
+return{parse,build,template,fill,money,ymName,fmt}})();
+if(typeof module!=='undefined')module.exports=Engine;
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const now=new Date();let S={data:null,file:'',month:`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`,edits:{},undo:[]},rows=[],f='in',tpl=null,tplBuf=null,mem={};
+try{mem=JSON.parse(localStorage.getItem('invoice-tabs')||'{}')}catch{}
+const n=()=>{const[y,m]=S.month.split('-').map(Number);return y*12+m-1};
+const say=(t,e)=>{$('msg').textContent=t;$('msg').className=e?'err':''};
+const ed=()=>S.edits[S.month]=S.edits[S.month]||{};
+const calc=()=>{rows=S.data?Engine.build(S.data,n()).map(r=>{const m=mem[r.sheet]||{},o={...r,...m,...(ed()[r.id]||{})};o.done=Object.keys(ed()[r.id]||{});if(m.entity)o.done.push('entity');return o}):[]};
+const todo=r=>r.ok?[]:r.chk.filter(k=>!r.done.includes(k));
+const F=['client','name','num','po','poDate','details','amount','duration','entity','comments'];
+function cell(r,k){const id=`${k}~${esc(r.id)}`,c=[todo(r).includes(k)?'chk':'',r.done.includes(k)?'edited':''].join(' '),L=`aria-label="${{client:'Client name',name:'SOW name',num:'SOW number',po:'PO number',poDate:'PO date',details:'Details for the invoice',amount:'Invoice amount',duration:'Duration of service',entity:'NVISH or MTI',comments:'Comments'}[k]}" data-k="${k}" id="${id}"`;
+  if(k==='entity')return`<td class="${c}"><select ${L}>${['','NVISH','MTI'].map(v=>`<option ${v===r.entity?'selected':''} value="${v}">${v||'Choose'}</option>`).join('')}</select></td>`;
+  if(k==='poDate')return`<td class="${c}"><input type="date" ${L} value="${esc(r.poDate)}"></td>`;
+  if(k==='amount')return`<td class="${c}"><input class="n" inputmode="decimal" ${L} value="${r.amount==null||r.amount===''?'':esc(Engine.money(+r.amount,r.cur))}"></td>`;
+  return`<td class="${c}"><textarea rows="1" ${L}>${esc(r[k])}</textarea>${k==='comments'&&r.use&&todo(r).length?`<button class="ok" data-ok="1">Mark checked</button>`:''}${k==='comments'&&r.off?`<div class="why">Left out: ${esc(r.off)}.</div>`:''}</td>`}
+function draw(){
+  const has=!!S.data;$('out').hidden=!has;$('drop').hidden=has;$('month').value=S.month;if(!has)return;
+  const inn=rows.filter(r=>r.use),q=$('q').value.toLowerCase(),sum={};inn.forEach(r=>{if(r.amount)sum[r.cur]=(sum[r.cur]||0)+ +r.amount});const chk=inn.filter(r=>todo(r).length);
+  $('nums').innerHTML=`<div><b>${inn.length}</b>SOWs in ${esc(Engine.ymName(n()))}</div>`+Object.entries(sum).map(([c,v])=>`<div><b>${esc(Engine.money(Math.round(v),c))}</b>${c==='₹'?'rupee':'dollar'} invoices</div>`).join('')+`<div class="w"><b>${chk.length}</b>to check</div>`;
+  document.querySelectorAll('[data-f]').forEach(b=>{b.setAttribute('aria-pressed',b.dataset.f===f);b.textContent={in:`In the sheet (${inn.length})`,chk:`To check (${chk.length})`,off:`Left out (${rows.length-inn.length})`}[b.dataset.f]});
+  const v=(f==='in'?inn:f==='chk'?chk:rows.filter(r=>!r.use)).filter(r=>!q||F.some(k=>String(r[k]??'').toLowerCase().includes(q)));
+  $('rows').innerHTML=v.map(r=>`<tr data-id="${esc(r.id)}" class="${r.use?'':'off'}"><td><input type="checkbox" id="use~${esc(r.id)}" data-k="use" aria-label="Include ${esc(r.name)}" ${r.use?'checked':''}></td>${F.map(k=>cell(r,k)).join('')}</tr>`).join('')||`<tr><td class="p" colspan="11">No SOWs here.</td></tr>`;
+  if(!CSS.supports('field-sizing','content'))document.querySelectorAll('#rows textarea').forEach(t=>t.style.height=t.scrollHeight+2+'px');
+  $('undo').disabled=!S.undo.length;$('save').disabled=!inn.length;$('saveNote').textContent=inn.length?`${inn.length} rows, ${chk.length} still to check`:'Nothing to download yet';
+  $('tabs').innerHTML=S.data.tabs.map(t=>{const k=inn.filter(r=>r.sheet===t.name).length;return`<li><b>${esc(t.name)}</b>${t.hidden?' (hidden)':''}: ${!t.read?'not a SOW list, so it was not read':`${t.n} SOWs, ${k} in this month${t.months?'':'. It has no month columns'}${!k&&t.lastEnd&&t.lastEnd!=='open'?`. Latest end date ${esc(Engine.fmt(t.lastEnd))}`:''}`}.</li>`}).join('')}
+const go=()=>{calc();draw()};
+async function load(file){if(!file)return;if(!/\.xlsx$/i.test(file.name))return say('Choose an .xlsx file. Save older .xls files as .xlsx first.',1);
+  say(`Reading ${file.name}…`);await new Promise(r=>setTimeout(r,40));
+  try{const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());const d=Engine.parse(wb);if(!d.sows.length)throw Error('No tab has Start Date and End Date headings.');
+    S={...S,data:d,file:file.name,edits:{},undo:[]};$('ledgerName').textContent=file.name;$('ledgerBtn').textContent='Choose another file';say('');go()}
+  catch(e){say(typeof ExcelJS==='undefined'?'The Excel reader did not load. Check your connection and reload the page.':`Could not read ${file.name}. ${e.message}`,1)}}
+$('ledger').onchange=e=>{load(e.target.files[0]);e.target.value=''};
+$('tpl').onchange=async e=>{const x=e.target.files[0];e.target.value='';if(!x)return;try{const b=await x.arrayBuffer(),wb=new ExcelJS.Workbook();await wb.xlsx.load(b);Engine.fill(wb,[],n());tplBuf=b;$('tplName').textContent=x.name;say('')}catch(q){say(`Could not use ${x.name}. ${q.message}`,1)}};
+$('month').onchange=e=>{if(/^\d{4}-\d\d$/.test(e.target.value)){S.month=e.target.value;go()}};
+$('q').oninput=draw;document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{f=b.dataset.f;draw()});
+for(const t of['dragover','drop'])addEventListener(t,e=>{e.preventDefault();$('drop').classList.toggle('over',t==='dragover');if(t==='drop')load(e.dataTransfer.files[0])});
+addEventListener('dragleave',()=>$('drop').classList.remove('over'));
+$('rows').onchange=e=>{const k=e.target.dataset.k,tr=e.target.closest('tr');if(!k||!tr)return;const r=rows.find(x=>x.id===tr.dataset.id);let v=k==='use'?e.target.checked:e.target.value;
+  if(k==='amount'){const t=v.replace(/[$₹,\s]/g,'');if(t&&isNaN(t)){say('Enter the amount as a number.',1);e.target.focus();return}v=t===''?null:+t}
+  say('');S.undo.push(JSON.stringify([S.edits,mem]));
+  if(k==='entity'||k==='client'){mem[r.sheet]={...mem[r.sheet],[k]:v};if(!v)delete mem[r.sheet][k];keep()}else(ed()[r.id]=ed()[r.id]||{})[k]=v;
+  setTimeout(()=>{const id=document.activeElement?.id,box=document.querySelector('.scroll'),p=[box.scrollLeft,box.scrollTop];go();[box.scrollLeft,box.scrollTop]=p;if(id)$(id)?.focus({preventScroll:true})})};
+$('rows').onclick=e=>{if(!e.target.dataset.ok)return;const id=e.target.closest('tr').dataset.id;S.undo.push(JSON.stringify([S.edits,mem]));(ed()[id]=ed()[id]||{}).ok=true;const box=document.querySelector('.scroll'),p=[box.scrollLeft,box.scrollTop];go();[box.scrollLeft,box.scrollTop]=p};
+const keep=()=>{try{localStorage.setItem('invoice-tabs',JSON.stringify(mem))}catch{}};
+$('undo').onclick=()=>{const u=S.undo.pop();if(u){[S.edits,mem]=JSON.parse(u);keep();go()}};
+$('save').onclick=async()=>{try{let wb;if(tplBuf){wb=new ExcelJS.Workbook();await wb.xlsx.load(tplBuf)}else wb=Engine.template(ExcelJS);
+    Engine.fill(wb,rows.filter(r=>r.use),n());const data=new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),filename=`Invoicing_Details_${Engine.ymName(n()).replace(' ','_')}.xlsx`;
+    if(window.claude?.use){const d=await dl;if(!d)return say('Downloads are not available in this view. Open the page on claude.ai.',1);await d.save({filename,data})}
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3)}
+    say(`${filename} is ready.`)}catch(e){say(e.code==='declined'?'Download cancelled.':`The file was not saved. ${e.message||e.code||''}`,1)}};
+const dl=window.claude?.use?claude.use('downloads'):null;
+const start=d=>{if(d?.data){S=d;$('ledgerName').textContent=S.file;$('ledgerBtn').textContent='Choose another file'}go()};
+window.claude?.hot?.snapshot?.(()=>S);$('month').value=S.month;
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data);
+}
+</script>
+</body></html>
